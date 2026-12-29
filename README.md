@@ -51,6 +51,8 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 docker compose up --build   # HTTP API on :8094
 ```
 
+Docker build and run verified Dec 29, 2026: image `williekay/crm-pipeline-analytics:local` built from this Dockerfile and the container health endpoint returned 200.
+
 ```python
 from datetime import date
 from decimal import Decimal

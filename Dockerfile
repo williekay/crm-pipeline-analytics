@@ -1,10 +1,12 @@
 FROM python:3.12-slim
 WORKDIR /app
+ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY scripts ./scripts
-RUN pip install --no-cache-dir . && useradd --create-home appuser \
+RUN useradd --create-home appuser \
     && mkdir -p /data && chown appuser /data
+RUN chmod -R a+rX /app
 USER appuser
 ENV CRM_DB=/data/pipeline.sqlite3 CRM_HOST=0.0.0.0 CRM_PORT=8094
 EXPOSE 8094
