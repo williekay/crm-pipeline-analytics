@@ -1,0 +1,12 @@
+services:
+  crm-pipeline-analytics:
+    build: .
+    ports:
+      - "8094:8094"
+    environment:
+      CRM_HOST: "0.0.0.0"
+      CRM_PORT: "8094"
+    volumes:
+      - app-data:/data
+volumes:
+  app-data:

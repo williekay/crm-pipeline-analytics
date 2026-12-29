@@ -1,7 +1,8 @@
 from __future__ import annotations
 from datetime import date
-from .analytics import (conversion_rates, forecast, pipeline_value,
-                        time_in_stage, win_rate_by_source)
+from .analytics import (cohort_by_month, conversion_rates, cycle_time,
+                        forecast, forecast_scenarios, pipeline_value,
+                        stale_deals, time_in_stage, win_rate_by_source)
 from .fixture import generate_sample_deals
 
 def run_demo() -> None:
@@ -33,6 +34,21 @@ def run_demo() -> None:
     print(f"weighted forecast (open): CAD {fc['weighted_open']:,.2f}")
     print(f"won amount in sample: CAD {fc['won_amount']:,.2f}")
     print(f"expected total: CAD {fc['expected_total']:,.2f}")
+    scenarios = forecast_scenarios(deals)
+    print("forecast scenarios (expected total): " + ", ".join(
+        f"{name} CAD {row['expected_total']:,.2f}"
+        for name, row in scenarios.items()))
+    stale = stale_deals(deals, as_of, stale_days=30)
+    print(f"stale open deals (30+ days in stage): {len(stale)}")
+    cycle = cycle_time(deals)
+    print(f"cycle time: won median {cycle['won']['median_days']} days "
+          f"({cycle['won']['count']} deals), lost median "
+          f"{cycle['lost']['median_days']} days ({cycle['lost']['count']} deals)")
+    print("cohorts by creation month:")
+    for row in cohort_by_month(deals):
+        rate = f"{row['win_rate']:.1%}" if row["win_rate"] is not None else "n/a"
+        print(f"  {row['month']}: created {row['created']}, won {row['won']}, "
+              f"lost {row['lost']}, open {row['open']}, win rate {rate}")
 
 if __name__ == "__main__":
     run_demo()

@@ -40,9 +40,13 @@ class Deal:
     source: str
     amount: Decimal
     history: list[StageEvent] = field(default_factory=list)
+    owner: str = ""
 
     def __post_init__(self):
         self.amount = Decimal(str(self.amount))
+        if not str(self.id).strip() or not str(self.name).strip() \
+                or not str(self.source).strip():
+            raise ValueError("deal id, name, and source are required")
         if self.amount < 0:
             raise ValueError("amount cannot be negative")
         if not self.history:
@@ -74,4 +78,20 @@ class Deal:
             raise ValueError("a closed deal cannot change stage")
         if on < self.history[-1].on:
             raise ValueError("stage event date cannot go backwards")
+        if stage == self.current_stage:
+            raise ValueError(f"deal is already in stage {stage.value}")
         self.history.append(StageEvent(stage, on))
+
+    @property
+    def last_event_on(self) -> date:
+        return self.history[-1].on
+
+    def days_in_current_stage(self, as_of: date) -> int:
+        return max(0, (as_of - self.last_event_on).days)
+
+    def age_days(self, as_of: date) -> int:
+        return max(0, (as_of - self.created_on).days)
+
+    @property
+    def closed_on(self) -> date | None:
+        return self.last_event_on if not self.is_open else None

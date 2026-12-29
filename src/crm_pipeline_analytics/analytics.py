@@ -89,3 +89,110 @@ def forecast(deals: list[Deal], probabilities=None) -> dict:
         "expected_total": (weighted + won).quantize(Decimal("0.01")),
         "probabilities": {s.value: str(p) for s, p in probs.items()},
     }
+
+
+def stale_deals(deals: list[Deal], as_of: date, stale_days: int = 14) -> list[dict]:
+    """Open deals with no stage movement for at least `stale_days`, oldest
+    first. This is the follow-up list a pipeline review actually needs."""
+    rows = [{"id": d.id, "name": d.name, "source": d.source, "owner": d.owner,
+             "stage": d.current_stage.value, "amount": d.amount,
+             "days_in_stage": d.days_in_current_stage(as_of),
+             "last_event_on": d.last_event_on.isoformat()}
+            for d in deals if d.is_open
+            and d.days_in_current_stage(as_of) >= stale_days]
+    return sorted(rows, key=lambda r: -r["days_in_stage"])
+
+
+def stage_aging(deals: list[Deal], as_of: date) -> dict[str, dict]:
+    """Open deals bucketed by days in current stage, per stage."""
+    buckets = ("0-7", "8-14", "15-30", "31+")
+    def bucket(days):
+        return "0-7" if days <= 7 else "8-14" if days <= 14 else \
+            "15-30" if days <= 30 else "31+"
+    out = {s.value: {b: 0 for b in buckets} for s in FUNNEL}
+    for deal in deals:
+        if deal.is_open:
+            out[deal.current_stage.value][
+                bucket(deal.days_in_current_stage(as_of))] += 1
+    return out
+
+
+def cohort_by_month(deals: list[Deal]) -> list[dict]:
+    """Deals grouped by creation month: volume, win rate once closed, and
+    won amount. Young cohorts have mostly-open deals, so win_rate is None
+    until at least one deal closes."""
+    cohorts: dict[str, dict] = {}
+    for deal in deals:
+        key = deal.created_on.strftime("%Y-%m")
+        entry = cohorts.setdefault(key, {"month": key, "created": 0, "won": 0,
+                                         "lost": 0, "open": 0,
+                                         "won_amount": Decimal("0")})
+        entry["created"] += 1
+        if deal.current_stage == Stage.WON:
+            entry["won"] += 1
+            entry["won_amount"] += deal.amount
+        elif deal.current_stage == Stage.LOST:
+            entry["lost"] += 1
+        else:
+            entry["open"] += 1
+    for entry in cohorts.values():
+        closed = entry["won"] + entry["lost"]
+        entry["win_rate"] = round(entry["won"] / closed, 4) if closed else None
+    return [cohorts[k] for k in sorted(cohorts)]
+
+
+def won_by_month(deals: list[Deal]) -> list[dict]:
+    """Won count and amount by the month the deal closed."""
+    months: dict[str, dict] = {}
+    for deal in deals:
+        if deal.current_stage == Stage.WON and deal.closed_on:
+            key = deal.closed_on.strftime("%Y-%m")
+            entry = months.setdefault(key, {"month": key, "won": 0,
+                                            "amount": Decimal("0")})
+            entry["won"] += 1
+            entry["amount"] += deal.amount
+    return [months[k] for k in sorted(months)]
+
+
+def cycle_time(deals: list[Deal]) -> dict:
+    """Days from creation to close, won vs lost. None when nothing closed."""
+    def stats(stage):
+        days = [(d.closed_on - d.created_on).days for d in deals
+                if d.current_stage == stage and d.closed_on]
+        return {"count": len(days),
+                "mean_days": round(statistics.fmean(days), 2) if days else None,
+                "median_days": statistics.median(days) if days else None}
+    return {"won": stats(Stage.WON), "lost": stats(Stage.LOST)}
+
+
+def forecast_scenarios(deals: list[Deal]) -> dict:
+    """Conservative/base/optimistic weighted forecast by scaling the stage
+    probabilities (x0.5 / x1 / x1.5, capped at 1). The multipliers are
+    explicit assumptions, not learned parameters."""
+    scenarios = {}
+    for name, factor in (("conservative", Decimal("0.5")),
+                         ("base", Decimal("1")),
+                         ("optimistic", Decimal("1.5"))):
+        probs = {stage: min(Decimal("1"), p * factor)
+                 for stage, p in STAGE_PROBABILITY.items()}
+        scenarios[name] = forecast(deals, probs)
+    return scenarios
+
+
+def owner_summary(deals: list[Deal], as_of: date, stale_days: int = 14) -> dict:
+    """Per-owner open pipeline, stale count, and closed record."""
+    out: dict[str, dict] = {}
+    for deal in deals:
+        owner = deal.owner or "(unassigned)"
+        entry = out.setdefault(owner, {"open": 0, "open_amount": Decimal("0"),
+                                       "stale": 0, "won": 0, "lost": 0})
+        if deal.is_open:
+            entry["open"] += 1
+            entry["open_amount"] += deal.amount
+            if deal.days_in_current_stage(as_of) >= stale_days:
+                entry["stale"] += 1
+        elif deal.current_stage == Stage.WON:
+            entry["won"] += 1
+        else:
+            entry["lost"] += 1
+    return dict(sorted(out.items()))

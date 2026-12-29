@@ -35,5 +35,6 @@ def generate_sample_deals(count: int = 120, seed: int = 42,
             cursor += timedelta(days=rng.randrange(1, 21))
             history.append(StageEvent(Stage.WON if rng.random() < 0.6 else Stage.LOST, cursor))
         deals.append(Deal(id=f"sample-{i + 1:03d}", name=f"Sample deal {i + 1}",
-                          source=source, amount=amount, history=history))
+                          source=source, amount=amount, history=history,
+                          owner=f"sample-owner-{chr(ord('a') + i % 3)}"))
     return deals
